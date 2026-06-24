@@ -1,0 +1,41 @@
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: init-mnist-autoencoder
+spec:
+  template:
+    spec:
+      initContainers:
+        - name: init-mnist-data
+          image: init-autoencoder:local
+          command: [ 'python', '/app/download_mnist.py' ]
+          env:
+            - name: MNIST_DATA_DIR
+              value: "/app/data/mnist_data"
+          volumeMounts:
+            - name: workspace-storage
+              mountPath: /app/data
+              subPath: data
+      containers:
+      - name: init-autoencoder
+        image: init-autoencoder:local
+        env:
+        - name: MNIST_DATA_DIR
+          value: /app/data/mnist_data
+        - name: MODEL_PATH
+          value: /app/models/incoming/incoming_init.keras
+        volumeMounts:
+        - name: workspace-storage
+          mountPath: /app/models
+          subPath: models
+        - name: workspace-storage
+          mountPath: /app/data
+          subPath: data
+        - name: workspace-storage
+          mountPath: /app/logs
+          subPath: logs
+      restartPolicy: Never
+      volumes:
+      - name: workspace-storage
+        persistentVolumeClaim:
+          claimName: workspace-storage-pvc

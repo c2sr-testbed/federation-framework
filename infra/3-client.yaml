@@ -1,0 +1,109 @@
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: flower-client
+  labels:
+    app: flower-client
+spec:
+  # Schedule that never runs automatically (February 31st doesn't exist)
+  schedule: "0 0 31 2 *"
+  # Don't run missed jobs
+  startingDeadlineSeconds: 60
+  # Don't keep too many failed jobs
+  failedJobsHistoryLimit: 3
+  # Keep a few successful jobs for history
+  successfulJobsHistoryLimit: 3
+  # Don't allow concurrent jobs
+  concurrencyPolicy: Forbid
+  # Suspend automatic scheduling (we'll trigger manually)
+
+  suspend: true
+  jobTemplate:
+    spec:
+      # Don't retry failed jobs
+      backoffLimit: 0
+      # Clean up completed jobs after 1 min
+      ttlSecondsAfterFinished: 5
+      template:
+        metadata:
+          labels:
+            app: flower-client
+        spec:
+          restartPolicy: Never
+          affinity:
+            nodeAffinity:
+              requiredDuringSchedulingIgnoredDuringExecution:
+                nodeSelectorTerms:
+                - matchExpressions:
+                  - key: group
+                    operator: In
+                    values:
+                    - agx
+          imagePullSecrets:
+            - name: ghcr-creds
+          containers:
+          - name: flower-client
+            image: ghcr.io/ar-ramchandra/c2sr-testbed-federation-framework-client:__TAG__
+            imagePullPolicy: IfNotPresent
+            env:
+            # Minio Creds for MLFLOW
+            - name: AWS_ACCESS_KEY_ID
+              valueFrom:
+                secretKeyRef:
+                  name: minio-secret
+                  key: access-key
+            - name: AWS_SECRET_ACCESS_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: minio-secret
+                  key: secret-key
+            - name: MLFLOW_S3_ENDPOINT_URL
+              value: "http://minio-service:9000"
+            ###################################
+            # mlflow params
+            - name: MLFLOW_TRACKING_URI
+              value: "http://mlflow-service:5000"
+            # TODO: Take LV approval
+            # This is required, if not passed MUST be set as the time or something like that
+            - name: MLFLOW_EXPERIMENT_NAME
+              value: "federated-anomaly-detection"
+            - name: HDF5_USE_FILE_LOCKING
+              value: "FALSE"
+            # mlflow params end =======================
+            - name: SERVER_ADDRESS
+              value: "flower-server-svc:8080"
+            - name: MAX_CONNECTION_RETRIES
+              value: "5"
+            - name: CONNECTION_RETRY_DELAY
+              value: "10"
+            - name: TRAINED_MODELS_PATH
+              value: "/app/models/trained"
+            - name: INCOMING_MODELS_PATH
+              value: "/app/models/incoming"
+            - name: STAGING_MODEL_PATH
+              value: "/app/models/staging"
+            - name: CURRENT_MODEL_PATH
+              value: "/app/models/current"
+            - name: TRAINING_API_URL
+              value: "http://training-api:80"
+            - name: CONTINUE_TRAINING
+              valueFrom:
+                configMapKeyRef:
+                  name: fl-session-config
+                  key: continue_training
+                  optional: true
+            - name: STAGING_MODEL_FILENAME
+              valueFrom:
+                configMapKeyRef:
+                  name: fl-session-config
+                  key: staging_model_filename
+                  optional: true
+            - name: LOG_DIR
+              value: "/app/logs"
+            - name: SESSION_ID
+              valueFrom:
+                configMapKeyRef:
+                  name: fl-session-config
+                  key: session_id
+            - name: DATA_DIR
+              value: "/app/data"

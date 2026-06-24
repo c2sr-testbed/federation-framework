@@ -1,0 +1,10 @@
+flwr==1.19.0
+mlflow~=3.1.4
+shap
+psutil
+pynvml
+requests
+plotly
+pandas
+cupti-python
+boto3

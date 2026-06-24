@@ -1,0 +1,16 @@
+apiVersion: v1
+kind: Pod
+metadata:
+  name: flower-image-puller
+spec:
+  imagePullSecrets:
+    - name: ghcr-creds
+  containers:
+    - name: client
+      image: ghcr.io/ar-ramchandra/c2sr-testbed-federation-framework-client:__TAG__
+      command: ["sh", "-c", "echo image1 pulled && exit 0"]
+    - name: server
+      image: ghcr.io/ar-ramchandra/c2sr-testbed-federation-framework-server:__TAG__
+      command: ["sh", "-c", "echo image2 pulled && exit 0"]
+
+  restartPolicy: Never

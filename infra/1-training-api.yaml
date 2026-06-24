@@ -1,0 +1,162 @@
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: workspace-storage-pvc
+spec:
+  accessModes:
+    - ReadWriteOnce
+  resources:
+    requests:
+      storage: 5Gi
+      
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: training-api
+spec:
+  type: NodePort
+  selector:
+    app: training-api
+  ports:
+    - protocol: TCP
+      port: 80
+      targetPort: 8000
+      nodePort: 30007
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: training-api
+  labels:
+    app: training-api
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: training-api
+  template:
+    metadata:
+      labels:
+        app: training-api
+    spec:
+      serviceAccountName: training-api-sa
+      affinity:
+        nodeAffinity:
+          requiredDuringSchedulingIgnoredDuringExecution:
+            nodeSelectorTerms:
+            - matchExpressions:
+              - key: group
+                operator: In
+                values:
+                - prem-cloud
+      imagePullSecrets:
+        - name: ghcr-creds
+      containers:
+      - name: training-api
+        image: ghcr.io/ar-ramchandra/c2sr-testbed-federation-framework-training-api:__TAG__
+        imagePullPolicy: Always
+        ports:
+          - containerPort: 8000
+        resources:
+          requests:
+            memory: "128Mi"
+            cpu: "100m"
+          limits:
+            memory: "256Mi"
+            cpu: "200m"
+        volumeMounts:
+        - name: temp-uploads
+          mountPath: /tmp/uploads
+        - name: workspace-storage
+          mountPath: /app/models
+        env:
+        - name: AWS_ACCESS_KEY_ID
+          valueFrom:
+            secretKeyRef:
+              name: aws-credentials
+              key: aws-access-key-id
+              optional: true
+        - name: AWS_SECRET_ACCESS_KEY
+          valueFrom:
+            secretKeyRef:
+              name: aws-credentials
+              key: aws-secret-access-key
+              optional: true
+        - name: AWS_DEFAULT_REGION
+          valueFrom:
+            secretKeyRef:
+              name: aws-credentials
+              key: aws-default-region
+              optional: true
+              # Default to us-east-1 if not specified
+        - name: S3_BUCKET_NAME
+          valueFrom:
+            secretKeyRef:
+              name: aws-credentials
+              key: s3-bucket-name
+              optional: true
+        - name: SERVER_READINESS_MAX_RETRIES
+          value: "150"
+        - name: SERVER_READINESS_RETRY_INTERVAL
+          value: "2"
+        livenessProbe:
+          httpGet:
+            path: /health
+            port: 8000
+          initialDelaySeconds: 30
+          periodSeconds: 10
+        readinessProbe:
+          httpGet:
+            path: /health
+            port: 8000
+          initialDelaySeconds: 5
+          periodSeconds: 5
+      volumes:
+      - name: temp-uploads
+        hostPath:
+          path: /tmp/uploads
+          type: DirectoryOrCreate
+          
+      - name: workspace-storage
+        persistentVolumeClaim:
+          claimName: workspace-storage-pvc
+
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: training-api-sa
+  namespace: default
+imagePullSecrets:
+  - name: ghcr-creds
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: training-api-role
+  namespace: default
+rules:
+- apiGroups: ["apps"]
+  resources: ["deployments", "deployments/scale"]
+  verbs: ["get", "list", "watch", "create", "update", "patch", "delete"]
+- apiGroups: [""]
+  resources: ["configmaps", "pods", "pods/log", "services"]
+  verbs: ["get", "list", "watch", "create", "update", "patch", "delete"]
+- apiGroups: ["batch"]
+  resources: ["jobs", "cronjobs"]
+  verbs: ["get", "list", "watch", "create", "update", "patch", "delete"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: training-api-rolebinding
+  namespace: default
+subjects:
+- kind: ServiceAccount
+  name: training-api-sa
+  namespace: default
+roleRef:
+  kind: Role
+  name: training-api-role
+  apiGroup: rbac.authorization.k8s.io
